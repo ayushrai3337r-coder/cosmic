@@ -17,7 +17,7 @@ let notes = loaded, board = 'mine', q = '';
 const $ = id => document.getElementById(id);
 
 view.innerHTML = `
-  ${await promoBanner(notes)}
+  ${await promoBanner(notes, me)}
   <div class="reveal" style="--d:.1s">
     <input class="input" id="q" placeholder="Search by title, branch or code" style="margin-bottom:14px">
     <div class="chips">
@@ -32,7 +32,7 @@ view.innerHTML = `
 const pay = payModal(async () => { notes = await api('/api/notes'); draw(); });
 
 function button(n) {
-  if (n.status === 'approved') return `<a class="btn liquid-glass-strong hoverable sm" href="/viewer?id=${n.id}">Open</a>`;
+  if (n.status === 'approved') return `<a class="btn liquid-glass-strong hoverable sm" href="/viewer?id=${n.id}">Open</a>${n.pack ? ' <a class="btn liquid-glass hoverable sm" href="/pack">Quiz &amp; AI</a>' : ''}`;
   if (n.status === 'pending' && n.hasShot) return '<span class="btn liquid-glass sm dim">Checking payment</span>';
   if (n.status === 'pending') return `<button class="btn liquid-glass-strong hoverable sm" data-buy="${n.id}">Complete payment</button>`;
   return `<button class="btn liquid-glass-strong hoverable sm" data-buy="${n.id}">${n.price === 0 ? 'Get free' : 'Buy now'}</button>`;
@@ -47,7 +47,8 @@ function draw() {
         <h3 style="margin:14px 0 6px">${esc(n.title)}</h3>
         <div class="muted">${esc(BRANCH[n.branch] || n.branch)}${n.subjectCode ? ' &middot; ' + esc(n.subjectCode) : ''}</div>
         <p class="muted" style="margin-top:8px">${esc(n.description)}</p>
-        <div class="foot"><div class="price">${n.price === 0 ? 'Free' : 'Rs ' + n.price}</div>${button(n)}</div>
+        ${n.perks ? `<ul class="perks">${n.perks.split('\n').map(x => '<li>' + esc(x) + '</li>').join('')}</ul>` : ''}
+        <div class="foot"><div class="price">${n.price === 0 ? 'Free' : (n.oldPrice > n.price ? '<s class="was">Rs ' + n.oldPrice + '</s> ' : '') + 'Rs ' + n.price}${n.oldPrice > n.price ? '<div class="save">You save Rs ' + (n.oldPrice - n.price) + ' (' + Math.round((1 - n.price / n.oldPrice) * 100) + '% off)</div>' : ''}</div>${button(n)}</div>
       </div>`).join('') || '<div class="empty" style="grid-column:1/-1">No notes found</div>';
 }
 draw();
@@ -71,7 +72,7 @@ async function buy(id) {
     if (r.status === 'approved') { toast('Unlocked. Open it from your dashboard.'); draw(); return; }
     n.hasShot = false;
     draw();
-    pay.open({ id: r.id, title: n.title, amount: r.amount });
+    pay.open({ id: r.id, title: n.title, amount: r.amount, perks: n.perks });
   } catch (err) { toast(err.message); }
 }
 $('grid').addEventListener('click', async e => {

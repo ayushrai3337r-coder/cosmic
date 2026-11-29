@@ -151,7 +151,11 @@ function uploadView() {
         <label class="field"><span>Subject code</span><input class="input" id="u-code" placeholder="22213"></label>
       </div>
       <label class="field"><span>Description</span><textarea class="input" id="u-desc" placeholder="What is inside these notes"></textarea></label>
-      <label class="field"><span>PDF file (max 10 MB)</span><input class="input" id="u-file" type="file" accept="application/pdf"></label>
+      <label class="field"><span>Old price to show struck out (optional, Rs)</span><input class="input" id="u-old" type="number" min="0" placeholder="299"></label>
+      <label class="field"><span>What the buyer gets (one per line, shows on the buy card)</span><textarea class="input" id="u-perks" placeholder="Important questions with solved answers&#10;4-year previous papers&#10;Formula sheet&#10;Formula quiz&#10;AR Academy AI tutor"></textarea></label>
+      <label class="field"><span>Combo extras (optional)</span><select class="input" id="u-pack"><option value="">None</option><option value="math">Basic Mathematics (unlocks Quiz and AI)</option></select></label>
+      ${[1, 2].map(k => `<div class="two"><label class="field"><span>Extra PDF ${k} name</span><input class="input" id="x-t${k}" placeholder="${k === 1 ? '4-Year Previous Papers' : 'Formula Sheet'}"></label><label class="field"><span>Extra PDF ${k} file</span><input class="input" id="x-f${k}" type="file" accept="application/pdf"></label></div>`).join('')}
+      <label class="field"><span>Main PDF file (max 10 MB)</span><input class="input" id="u-file" type="file" accept="application/pdf"></label>
       <div class="muted" id="pk-sum" style="margin-bottom:14px"></div>
       <button class="btn liquid-glass-strong hoverable" id="up-go">${icon('upload')}Upload and publish</button>
     </div>`;
@@ -176,9 +180,10 @@ function notesView() {
   return `<div class="list">${D.notes.map(n => `
     <div class="row liquid-glass">
       <div class="grow"><h3>${esc(n.title)}</h3><div class="muted">${n.board === 'ssc' ? 'SSC' : 'MSBTE'} &middot; ${esc(BRANCH[n.branch] || n.branch)} &middot; Sem ${esc(n.semester)} &middot; ${n.pages ? n.pages + ' pages' : 'Re-upload needed'}</div></div>
-      <div class="price">Rs ${n.price}</div>
-      <span class="tag ${n.active ? 'ok' : 'no'}">${n.active ? 'Live' : 'Hidden'}</span>
+      <div class="price">${n.oldPrice > n.price ? '<s style="opacity:.5;font-size:.8rem">Rs ' + n.oldPrice + '</s> ' : ''}Rs ${n.price}</div>
+      ${n.extraCount ? '<span class="tag">Combo +' + n.extraCount + '</span>' : ''}<span class="tag ${n.active ? 'ok' : 'no'}">${n.active ? 'Live' : 'Hidden'}</span>
       <div class="acts">
+        <button class="btn liquid-glass hoverable sm" data-pr="${n.id}" data-p="${n.price}" data-o="${n.oldPrice || 0}">Price</button>
         <button class="btn liquid-glass hoverable sm" data-tg="${n.id}">${n.active ? 'Hide' : 'Show'}</button>
         <button class="btn liquid-glass hoverable sm" data-del="${n.id}">Delete</button>
       </div>
@@ -263,6 +268,14 @@ $('v').addEventListener('click', async e => {
       toast('Device reset');
       return load();
     }
+    const pr = t.closest('[data-pr]');
+    if (pr) {
+      const p = prompt('New price in Rs', pr.dataset.p); if (p === null) return;
+      const o = prompt('Old (struck-out) price in Rs, 0 for none', pr.dataset.o); if (o === null) return;
+      await api('/api/admin/notes/' + pr.dataset.pr + '/price', { price: p, oldPrice: o }, A);
+      toast('Price changed');
+      return load();
+    }
     const tg = t.closest('[data-tg]');
     if (tg) { await api('/api/admin/notes/' + tg.dataset.tg + '/toggle', {}, A); return load(); }
     const del = t.closest('[data-del]');
@@ -283,8 +296,17 @@ $('v').addEventListener('click', async e => {
       try {
         const sign = await api('/api/admin/sign', {}, A);
         const pdfPublicId = await cloudUpload(file, sign);
+        const extras = [];
+        for (const k of [1, 2]) {
+          const xf = $('x-f' + k).files[0], xt = $('x-t' + k).value.trim();
+          if (!xf) continue;
+          if (!xt) throw new Error('Give extra PDF ' + k + ' a name');
+          if (xf.size > 10 * 1024 * 1024) throw new Error('Extra PDF ' + k + ' is over 10 MB');
+          toast('Uploading extra PDF ' + k);
+          extras.push({ title: xt, pid: await cloudUpload(xf, await api('/api/admin/sign', {}, A)) });
+        }
         const r = await api('/api/admin/notes', {
-          title, price, pdfPublicId,
+          title, price, pdfPublicId, extras, oldPrice: $('u-old').value, perks: $('u-perks').value, pack: $('u-pack').value,
           board: U.board, branches: [...U.branches], semesters: [...U.sems], medium: U.medium,
           subjectCode: $('u-code').value.trim(), description: $('u-desc').value.trim()
         }, A);

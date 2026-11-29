@@ -290,3 +290,25 @@ body::before{will-change:auto;transform:translateZ(0)}
 @media(min-width:1024px){.chat-fab{bottom:28px;right:28px}.chat{height:calc(100vh - 280px)}}
 .opt.soon{opacity:.55;position:relative}
 .opt.soon em{position:absolute;top:10px;right:12px;font-style:normal;font-size:.6rem;letter-spacing:.08em;text-transform:uppercase;background:rgba(255,255,255,.15);padding:2px 8px;border-radius:99px}
+
+.pay-choose{display:grid;gap:10px}
+.pay-opt{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:16px 18px;border-radius:1.2rem;text-align:left;width:100%;box-shadow:inset 0 0 0 1px rgba(61,240,162,.25)}
+.pay-opt b{font-size:1rem;font-weight:600}
+.pay-opt span{font-size:.74rem;color:rgba(255,255,255,.6);line-height:1.4}
+.link-btn{background:none;border:0;color:var(--acc);font-size:.78rem;padding:0 0 10px;cursor:pointer}
+
+.perks{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px;font-size:.82rem}
+.perks li{padding-left:22px;position:relative;line-height:1.35}
+.perks li::before{content:"\2713";position:absolute;left:0;color:#6dffc0;font-weight:600}
+.perks li.pk-h{padding:0;font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;opacity:.6}
+.perks li.pk-h::before{content:none}
+.was{opacity:.5;font-size:.9rem;font-weight:400}
+.save{font-size:.68rem;color:#6dffc0;font-weight:500;letter-spacing:0;margin-top:2px}
+.vtabs{position:fixed;top:calc(68px + env(safe-area-inset-top));left:12px;right:12px;z-index:19;display:flex;gap:8px;overflow-x:auto}
+.vtabs .chip{white-space:nowrap}
+.pk-card{max-width:640px;margin:0 auto}
+.opt-btn{display:block;width:100%;text-align:left;padding:14px 16px;margin:8px 0;border-radius:16px;font-size:.92rem}
+.opt-btn.ok{outline:2px solid #6dffc0}.opt-btn.no{outline:2px solid #ff6b6b}
+.chatlog{display:flex;flex-direction:column;gap:10px;margin:14px 0;max-height:52vh;overflow:auto}
+.bub{padding:10px 14px;border-radius:16px;font-size:.9rem;white-space:pre-wrap;line-height:1.45;max-width:92%}
+.bub.me{align-self:flex-end;background:rgba(109,255,192,.16)}.bub.ai{align-self:flex-start;background:rgba(255,255,255,.08)}

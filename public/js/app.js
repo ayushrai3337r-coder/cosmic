@@ -142,6 +142,7 @@ export function mountShell(active, eyebrow, title, sub) {
     </div>
     <nav class="dock liquid-glass-strong">${dock}</nav>
     ${active === 'chat' || active === 'viewer' ? '' : `<a class="chat-fab" href="/chat" aria-label="Message us">${icon('chat')}<i id="chat-dot" hidden></i></a>`}`);
+  if (active !== 'viewer') import('/js/native.js').then(m => m.updateBar()).catch(() => {});
   if (active !== 'chat' && active !== 'viewer') api('/api/chat/unread').then(r => { const d = document.getElementById('chat-dot'); if (d && r.unread) d.hidden = false; }).catch(() => {});
   const net = document.createElement('div');
   net.className = 'toast liquid-glass-strong';
@@ -224,17 +225,21 @@ export function payModal(onDone) {
     <div class="modal" id="pm"><div class="box liquid-glass-strong" style="max-height:92vh;overflow:auto">
       <div class="eyebrow">Complete payment</div>
       <h3 id="pm-t"></h3>
+      <ul class="perks" id="pm-pk" hidden></ul>
       <div class="price" id="pm-a"></div>
-      <div class="chips" style="margin:16px 0 14px" id="pm-tabs">
-        <button class="chip liquid-glass hoverable on" data-m="app" id="pm-tab-app">Pay with UPI app</button>
-        <button class="chip liquid-glass hoverable" data-m="qr">Scan QR</button>
+      <div id="pm-choose" class="pay-choose">
+        <p class="muted" style="margin:14px 0 10px">How would you like to pay?</p>
+        <button class="pay-opt liquid-glass hoverable" data-m="app" id="pm-tab-app"><b>Pay with UPI app</b><span>Opens GPay, PhonePe, Paytm or any UPI app with the amount filled in</span></button>
+        <button class="pay-opt liquid-glass hoverable" data-m="qr" id="pm-tab-qr"><b>Scan QR code</b><span>Show a QR code and scan it from another phone</span></button>
       </div>
-      <div id="pm-app">
+      <div id="pm-app" hidden>
+        <button class="link-btn" data-m="choose">&larr; Change payment method</button>
         <div id="pm-apps" class="upi-apps"></div>
         <a class="btn white hoverable block" id="pm-u">Pay with any UPI app</a>
         <p class="muted" id="pm-ah" style="margin-top:10px"></p>
       </div>
       <div id="pm-qr" hidden>
+        <button class="link-btn" data-m="choose" style="margin-bottom:10px">&larr; Change payment method</button>
         <div id="pm-code" style="width:200px;height:200px;margin:0 auto;border-radius:1rem;background:#fff;padding:10px;display:flex;align-items:center;justify-content:center;color:#000;font-size:.75rem;text-align:center"></div>
         <p class="muted" style="margin-top:10px;text-align:center" id="pm-hint">Scan with any UPI app on another phone.</p>
       </div>
@@ -247,9 +252,9 @@ export function payModal(onDone) {
   const upiLink = o => 'upi://pay?pa=' + encodeURIComponent(conf.upiId) + '&pn=' + encodeURIComponent(conf.payeeName || 'AR Academy') + '&am=' + Number(o.amount).toFixed(2) + '&cu=INR&tn=' + encodeURIComponent('AR Academy ' + o.id);
 
   function tab(m) {
+    $('pm-choose').hidden = m !== 'choose';
     $('pm-app').hidden = m !== 'app';
     $('pm-qr').hidden = m !== 'qr';
-    $('pm-tabs').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.m === m));
     if (m === 'qr') drawQr();
   }
   async function drawQr() {
@@ -296,7 +301,7 @@ export function payModal(onDone) {
     } else if (cur === o) box.textContent = 'QR could not load. Use the UPI app button.';
   }
 
-  $('pm-tabs').addEventListener('click', e => { const c = e.target.closest('[data-m]'); if (c) tab(c.dataset.m); });
+  $('pm').addEventListener('click', e => { const c = e.target.closest('[data-m]'); if (c) tab(c.dataset.m); });
   $('pm-x').onclick = () => $('pm').classList.remove('open');
   $('pm').addEventListener('click', e => { if (e.target.id === 'pm') $('pm').classList.remove('open'); });
   $('pm-s').onclick = async () => {
@@ -320,6 +325,7 @@ export function payModal(onDone) {
     async open(o) {
       cur = o;
       $('pm-t').textContent = o.title;
+      const pk = $('pm-pk'); pk.hidden = !o.perks; pk.innerHTML = o.perks ? '<li class="pk-h">What you get</li>' + String(o.perks).split('\n').map(x => '<li>' + esc(x) + '</li>').join('') : '';
       $('pm-a').textContent = 'Rs ' + o.amount;
       $('pm-f').value = '';
       $('pm').classList.add('open');
@@ -328,6 +334,7 @@ export function payModal(onDone) {
       const touch = matchMedia('(pointer:coarse)').matches;
       const hasApp = !!conf.upiId;
       $('pm-tab-app').hidden = !hasApp;
+      $('pm-tab-qr').hidden = !(hasApp || conf.payQr);
       if (hasApp) $('pm-u').href = upiLink(o);
       $('pm-ah').textContent = 'Your phone will show the UPI apps you have installed. Pick one and pay.';
       $('pm-apps').innerHTML = '';
@@ -352,27 +359,36 @@ export function payModal(onDone) {
           $('pm-ah').textContent = found ? 'We found ' + found + ' UPI app' + (found > 1 ? 's' : '') + ' on your phone. Tap one to pay Rs ' + o.amount + '.' : 'No UPI app was found on this phone. Use Scan QR from another phone.';
         } catch (e) { $('pm-u').hidden = false; }
       }
-      tab(hasApp && touch && (!U || found) ? 'app' : 'qr');
+      tab('choose');
     }
   };
 }
 
-/* small banner: the next big paper (English Communication Skills, Sem 1). Tapping it opens the PDF straight away. */
-export async function promoBanner(notes) {
-  const n = notes.find(x => x.board === 'msbte' && /communication skills|english communication/i.test(x.title) && (!x.semester || x.semester === '1' || x.semester === 'all'));
-  if (!n) return '';
-  let when = '';
+/* small banner for the next big paper. Tapping it opens the PDF straight away (or the payment window if it is not bought yet). */
+const PROMO = [
+  { re: /communication skills|english communication/i, codes: ['311303', '22101'], name: 'English Communication Skills' },
+  { re: /basic mathematics/i, codes: ['311302'], name: 'Basic Mathematics' }
+];
+export async function promoBanner(notes, me) {
+  let best = null;
   try {
     const { TT, startOf } = await import('/js/timetable.js');
-    const p = TT.filter(r => ['311303', '22101'].includes(r.c)).sort((a, b) => startOf(a) - startOf(b))[0];
-    if (p) {
+    for (const def of PROMO) {
+      const cand = notes.filter(x => x.board === 'msbte' && def.re.test(x.title) && (!x.semester || x.semester === '1' || x.semester === 'all'));
+      const n = cand.find(x => !me || !x.branch || x.branch === 'all' || x.branch === me.branch) || cand[0];
+      if (!n) continue;
+      const p = TT.filter(r => def.codes.includes(r.c)).sort((x, y) => startOf(x) - startOf(y))[0];
+      if (!p) continue;
       const d = Math.ceil((new Date(startOf(p).toDateString()) - new Date(new Date().toDateString())) / 864e5);
-      if (d < 0) return '';
-      when = d === 0 ? 'Exam today' : d === 1 ? 'Exam tomorrow' : 'Exam in ' + d + ' days';
+      if (d < 0) continue;
+      if (!best || d < best.d) best = { n, d, name: def.name };
     }
   } catch (e) {}
+  if (!best) return '';
+  const n = best.n, d = best.d;
+  const when = d === 0 ? 'Exam today' : d === 1 ? 'Exam tomorrow' : 'Exam in ' + d + ' days';
   const open = n.status === 'approved';
   return `<a class="promo reveal" style="--d:.05s" href="${open ? '/viewer?id=' + n.id : '/notes?buy=' + n.id}">
-    <div class="pm-l"><span class="pm-tag">Sem 1 &middot; ${esc(when || 'Exam soon')}</span><b>English Communication Skills</b><span class="pm-s">${open ? 'Your notes are ready. Tap to read now.' : 'Important questions and quick revision' + (n.price ? ' for Rs ' + n.price : '')}</span></div>
+    <div class="pm-l"><span class="pm-tag">Sem 1 &middot; ${esc(when || 'Exam soon')}</span><b>${esc(best.name)}</b><span class="pm-s">${open ? 'Your notes are ready. Tap to read now.' : 'Important questions and quick revision' + (n.price ? ' for Rs ' + n.price : '')}</span></div>
     <span class="pm-go">${open ? 'Open PDF' : 'Get it'}<svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></a>`;
 }

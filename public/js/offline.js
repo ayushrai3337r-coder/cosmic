@@ -77,7 +77,7 @@ async function bake(url, mark) {
 }
 
 export async function offlineSave(me, noteId, onProgress) {
-  const f = await api('/api/notes/' + noteId + '/file?w=900');
+  const f = await api('/api/notes/' + noteId + '/file?w=1300');
   const mark = (me.email || 'AR Academy') + '  #' + me.id;
   await offlineRemove(noteId);
   try {

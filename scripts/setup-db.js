@@ -69,6 +69,12 @@ const statements = [
     created_at timestamptz not null default now()
   )`,
   `create index if not exists messages_user on messages (user_id, id)`,
+  `alter table notes add column if not exists perks text not null default ''`,
+  `alter table notes add column if not exists old_price int not null default 0`,
+  `alter table notes add column if not exists pack text not null default ''`,
+  `alter table notes add column if not exists extras jsonb not null default '[]'::jsonb`,
+  `create table if not exists rl (k text not null, t timestamptz not null default now())`,
+  `create index if not exists rl_k on rl (k, t)`,
   `create table if not exists app_codes (
     code_hash text primary key,
     user_id int not null references users(id) on delete cascade,

@@ -48,6 +48,13 @@ view.innerHTML = `
         <div class="songs" id="m-l"></div>
         <p class="muted" style="margin-top:10px;font-size:.68rem">Songs are copied into this app only. Music pauses if you open another page.</p>
       </div>
+      <div class="card liquid-glass reveal" style="--d:.33s"><div class="eyebrow">Focus sound</div>
+        <p class="muted" style="margin:6px 0 10px;font-size:.78rem">Binaural beats help many students concentrate. Use headphones (two ears needed). Volume stays low and gentle.</p>
+        <div class="chips" id="bn-m"><button class="chip liquid-glass hoverable" data-hz="40">40 Hz Focus</button><button class="chip liquid-glass hoverable" data-hz="10">10 Hz Calm</button><button class="chip liquid-glass hoverable" data-hz="6">6 Hz Deep</button><button class="chip liquid-glass hoverable" data-hz="0">Off</button></div>
+        <div class="goal-row" style="margin-top:12px"><span class="muted">Play automatically with the timer</span><span class="stepper"><button id="bn-a"></button></span></div>
+        <div style="display:flex;gap:8px;margin-top:12px;align-items:center"><button class="btn liquid-glass hoverable sm" id="bn-t">Play now</button><input type="range" id="bn-v" min="5" max="60" value="25" style="flex:1" aria-label="Volume"></div>
+      </div>
+      <div class="card liquid-glass reveal" id="blk" style="--d:.36s" hidden><div class="eyebrow">Block apps while studying</div><div id="blk-b"></div></div>
       <div class="card liquid-glass reveal" style="--d:.4s"><div class="eyebrow">Exam countdown</div>
         <div id="cd"></div>
         <div class="two" style="margin-top:12px"><input class="input" id="en" placeholder="Exam name" maxlength="30"><input class="input" id="ed" type="date"></div>
@@ -89,7 +96,7 @@ async function lockScreen(on) {
   try { if (on && navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); else if (wake) { wake.release(); wake = null; } } catch (e) {}
 }
 function finish() {
-  clearInterval(tick);
+  clearInterval(tick); binAuto(false);
   const was = S.mode;
   if (was === 'focus') { study.add(mins()); S.done++; toast('Great work! ' + mins() + ' minutes added.'); }
   else toast('Break over. Ready when you are.');
@@ -97,8 +104,8 @@ function finish() {
   S.running = false; S.left = mins() * 60; save(); lockScreen(false); beep(); draw();
 }
 function loop() { clearInterval(tick); tick = setInterval(() => { if (left() <= 0) finish(); else draw(); }, 500); }
-function start() { S.running = true; S.end = Date.now() + S.left * 1000; save(); lockScreen(true); loop(); draw(); }
-function pause() { S.left = left(); S.running = false; save(); clearInterval(tick); lockScreen(false); draw(); }
+function start() { binAuto(true); S.running = true; S.end = Date.now() + S.left * 1000; save(); lockScreen(true); loop(); draw(); }
+function pause() { binAuto(false); S.left = left(); S.running = false; save(); clearInterval(tick); lockScreen(false); draw(); }
 const toggle = () => (S.running ? pause() : start());
 function reset() { pause(); S.left = mins() * 60; save(); draw(); }
 $('go').onclick = $('bg').onclick = toggle;
@@ -151,6 +158,81 @@ $('m-l').onclick = async e => {
   if (x) { await songs.remove(Number(x.dataset.x)); await player.load(); } else if (r) player.play(Number(r.dataset.i));
 };
 player.load().then(mdraw);
+
+/* focus sound: 40 Hz binaural beat (left ear 200 Hz, right ear 240 Hz). Needs headphones. */
+const BN = { ctx: null, nodes: null, hz: 0 };
+let B = pref.get('bin', { hz: 40, auto: true, vol: 25 });
+function binStop() {
+  if (BN.nodes) { try { BN.nodes.g.gain.linearRampToValueAtTime(0, BN.ctx.currentTime + .3); const n = BN.nodes; setTimeout(() => { try { n.l.stop(); n.r.stop(); } catch (e) {} }, 400); } catch (e) {} BN.nodes = null; }
+  binDraw();
+}
+function binStart() {
+  binStop();
+  if (!B.hz) return;
+  try {
+    BN.ctx = BN.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    if (BN.ctx.state === 'suspended') BN.ctx.resume();
+    const c = BN.ctx, g = c.createGain(), mk = (f, pan) => { const o = c.createOscillator(), p = c.createStereoPanner(); o.type = 'sine'; o.frequency.value = f; p.pan.value = pan; o.connect(p); p.connect(g); o.start(); return o; };
+    g.gain.value = 0; g.connect(c.destination);
+    const l = mk(200, -1), r = mk(200 + B.hz, 1);
+    g.gain.linearRampToValueAtTime(B.vol / 100 * .5, c.currentTime + 1.5);
+    BN.nodes = { l, r, g };
+  } catch (e) { toast('Could not play the focus sound'); }
+  binDraw();
+}
+function binDraw() {
+  $('bn-m').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', Number(x.dataset.hz) === B.hz));
+  $('bn-a').textContent = B.auto ? 'On' : 'Off';
+  $('bn-t').textContent = BN.nodes ? 'Stop' : 'Play now';
+}
+const binAuto = on => { if (!B.auto || !B.hz) return; if (on && S.mode === 'focus') binStart(); else if (!on) binStop(); };
+$('bn-m').onclick = e => { const c = e.target.closest('[data-hz]'); if (!c) return; B.hz = Number(c.dataset.hz); pref.set('bin', B); if (BN.nodes) binStart(); binDraw(); };
+$('bn-a').onclick = () => { B.auto = !B.auto; pref.set('bin', B); binDraw(); };
+$('bn-t').onclick = () => (BN.nodes ? binStop() : (B.hz ? binStart() : toast('Choose a sound first')));
+$('bn-v').value = B.vol;
+$('bn-v').oninput = e => { B.vol = Number(e.target.value); pref.set('bin', B); if (BN.nodes) BN.nodes.g.gain.value = B.vol / 100 * .5; };
+binDraw();
+
+/* block distracting apps (Android app only) */
+import('/js/native.js').then(async N => {
+  const F = N.plug('FocusLock');
+  if (!F) return;
+  $('blk').hidden = false;
+  let apps = [], pick = new Set(pref.get('blk', [])), q = '';
+  const box = $('blk-b');
+  async function draw() {
+    const st = await F.status();
+    if (st.left > 0) {
+      box.innerHTML = `<div class="big-num"><b>${Math.ceil(st.left / 60)}</b><span>min of focus mode left</span></div><p class="muted" style="margin:8px 0 12px;font-size:.78rem">The apps you chose are paused until the timer ends.</p><button class="btn liquid-glass hoverable sm" id="bk-x">Stop now</button>`;
+      $('bk-x').onclick = async () => { await F.stop(); draw(); };
+      return;
+    }
+    if (!st.usage || !st.overlay) {
+      box.innerHTML = `<p class="muted" style="margin:8px 0 12px;font-size:.78rem">To pause other apps, Android needs two permissions. AR Academy only checks which app is on screen. It never reads what you do inside it, and nothing leaves your phone.</p>
+        <button class="btn liquid-glass hoverable sm block" id="bk-u" ${st.usage ? 'disabled' : ''}>1. Usage access ${st.usage ? '(done)' : ''}</button>
+        <button class="btn liquid-glass hoverable sm block" id="bk-o" style="margin-top:8px" ${st.overlay ? 'disabled' : ''}>2. Display over other apps ${st.overlay ? '(done)' : ''}</button>
+        <p class="muted" style="margin-top:10px;font-size:.7rem">After allowing, come back to this page.</p>`;
+      $('bk-u').onclick = () => F.openUsage(); $('bk-o').onclick = () => F.openOverlay();
+      return;
+    }
+    if (!apps.length) { try { apps = (await F.apps()).apps.sort((a, b) => a.name.localeCompare(b.name)); } catch (e) {} }
+    const list = apps.filter(a => !q || a.name.toLowerCase().includes(q));
+    box.innerHTML = `<input class="input" id="bk-q" placeholder="Search apps" value="${esc(q)}" style="margin:8px 0">
+      <div class="songs" style="max-height:220px;overflow:auto">${list.map(a => `<label class="song" style="cursor:pointer"><span>${esc(a.name)}</span><input type="checkbox" data-p="${esc(a.package)}" ${pick.has(a.package) ? 'checked' : ''}></label>`).join('')}</div>
+      <div class="two" style="margin-top:12px"><label class="field"><span>Block for (minutes)</span><input class="input" id="bk-m" type="number" min="5" max="720" value="${pref.get('blkmin', 45)}"></label><button class="btn white hoverable" id="bk-go" style="align-self:end">Start</button></div>`;
+    $('bk-q').oninput = e => { q = e.target.value.toLowerCase(); draw(); };
+    box.querySelectorAll('[data-p]').forEach(x => x.onchange = () => { x.checked ? pick.add(x.dataset.p) : pick.delete(x.dataset.p); pref.set('blk', [...pick]); });
+    $('bk-go').onclick = async () => {
+      const m = Math.min(720, Math.max(5, Number($('bk-m').value) || 45));
+      if (!pick.size) return toast('Tick at least one app');
+      pref.set('blkmin', m);
+      try { await F.start({ packages: [...pick], minutes: m }); toast('Focus mode on for ' + m + ' minutes'); } catch (e) { toast('Allow the two permissions first'); }
+      draw();
+    };
+  }
+  draw();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(); });
+});
 
 /* exam countdown */
 function cd() {

@@ -4,7 +4,7 @@
   "webDir": "www",
   "backgroundColor": "#000000",
   "server": {
-    "url": "https://cosmic-sale.vercel.app/intro",
+    "url": "https://ar-academy.site/intro",
     "androidScheme": "https",
     "cleartext": false
   },

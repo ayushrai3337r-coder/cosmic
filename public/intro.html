@@ -55,6 +55,7 @@ svg{width:min(52vw,230px);height:auto;overflow:visible;opacity:0;animation:show 
 <div class="fade"></div>
 <script>
 (function () {
+  try { if (localStorage.getItem('cosmic_token')) { location.replace('/dashboard'); return; } } catch (e) {}
   var c = document.getElementById('c'), x = c.getContext('2d'), W, H, S = [], t0 = Date.now(), done = false;
   function size() { var d = Math.min(window.devicePixelRatio || 1, 1.5); W = c.width = innerWidth * d; H = c.height = innerHeight * d; }
   size(); addEventListener('resize', size);

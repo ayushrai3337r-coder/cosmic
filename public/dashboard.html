@@ -26,7 +26,7 @@ const ex = pref.get('exams', null) || (TT_BRANCH[me.branch] ? { b: TT_BRANCH[me.
 const np = ex && ex.sem ? nextPaper(papersFor(ex.b, ex.sem, ex.sch)) : null;
 const days = np ? Math.max(0, Math.ceil((new Date(startOf(np).toDateString()) - new Date(new Date().toDateString())) / 864e5)) : null;
 const where = me.board === 'ssc' ? 'SSC ' + (MEDIUM[me.medium] || '') : (BRANCH[me.branch] || 'MSBTE');
-const promo = await promoBanner(notes);
+const promo = await promoBanner(notes, me);
 view.innerHTML = `
   ${promo}
   <div class="hello reveal" style="--d:.05s"><span class="tag">${esc(BOARD[me.board] || '')}</span><span class="muted">${esc(where)}</span></div>

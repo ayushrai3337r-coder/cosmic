@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { addNative } from './native-extra.mjs';
 
 const base = 'android/app/src/main';
 const pkg = 'com.aracademy.app';
@@ -25,6 +26,8 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
   public void onCreate(Bundle savedInstanceState) {
     getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
     registerPlugin(UpiPlugin.class);
+    registerPlugin(UpdaterPlugin.class);
+    registerPlugin(FocusLockPlugin.class);
     super.onCreate(savedInstanceState);
   }
 
@@ -157,6 +160,7 @@ if (!m.includes('android:scheme="upi"')) {
 </manifest>`);
 }
 m = m.replace('android:allowBackup="true"', 'android:allowBackup="false"');
+m = addNative(m, dir, pkg);
 fs.writeFileSync(base + '/AndroidManifest.xml', m);
 
 /* AR Academy icons and splash */

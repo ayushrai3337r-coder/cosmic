@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000"><link rel="manifest" href="/manifest.json"><link rel="icon" href="/icons/icon.svg"><link rel="apple-touch-icon" href="/icons/icon-192.png">
+<title>AR Academy - Quiz and AI</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&family=Source+Serif+4:ital,wght@1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/glass.css">
+</head>
+<body>
+<script type="module">
+import { mountShell, requireUser, api, esc, toast } from '/js/app.js';
+const view = mountShell('notes', 'Basic Mathematics combo', 'Quiz <em>&amp; AI</em>', 'Practise formulas and ask your doubts. Works only with the questions of your combo.');
+await requireUser();
+const $ = id => document.getElementById(id);
+let st = { unlocked: false };
+try { st = await api('/api/pack/math'); } catch (e) {}
+if (!st.unlocked) {
+  view.innerHTML = `<div class="card liquid-glass pk-card"><h3>Locked</h3><p class="muted" style="margin:10px 0 16px">The formula quiz and AR Academy AI are part of the Basic Mathematics combo. Buy it once and everything opens.</p><a class="btn white hoverable" href="/notes">See the combo</a></div>`;
+} else {
+  view.innerHTML = `<div class="pk-card">
+    <div class="chips" style="margin-bottom:14px"><button class="chip liquid-glass hoverable on" data-t="quiz">Formula quiz</button><button class="chip liquid-glass hoverable" data-t="ai">AR Academy AI</button></div>
+    <div id="quiz" class="card liquid-glass"></div>
+    <div id="ai" class="card liquid-glass" hidden>
+      <div class="eyebrow">AR Academy AI</div>
+      <p class="muted" style="margin-top:6px">A fixed tutor built from the combo questions. It has no internet and no guessing. Ask about a topic.</p>
+      <div class="chatlog" id="log"><div class="bub ai">Hi! Ask me anything from Basic Mathematics. For example: "how to find mean deviation" or "matrix inversion method".</div></div>
+      <div style="display:flex;gap:8px"><input class="input" id="q" maxlength="200" placeholder="Type your doubt" style="flex:1"><button class="btn white hoverable sm" id="ask">Ask</button></div>
+      <div class="chips" id="sg" style="margin-top:12px"></div>
+    </div></div>`;
+  document.querySelector('.chips').onclick = e => {
+    const c = e.target.closest('[data-t]'); if (!c) return;
+    document.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === c));
+    $('quiz').hidden = c.dataset.t !== 'quiz'; $('ai').hidden = c.dataset.t !== 'ai';
+  };
+  /* quiz */
+  let Qs = [], i = 0, score = 0, locked = false;
+  async function startQuiz() {
+    $('quiz').innerHTML = '<div class="muted">Loading questions...</div>';
+    try { Qs = await api('/api/pack/math/quiz?n=10'); } catch (e) { $('quiz').innerHTML = '<div class="muted">' + esc(e.message) + '</div>'; return; }
+    i = 0; score = 0; show();
+  }
+  function show() {
+    locked = false;
+    if (i >= Qs.length) {
+      const best = Math.max(score, Number(localStorage.getItem('mq_best') || 0)); try { localStorage.setItem('mq_best', best); } catch (e) {}
+      $('quiz').innerHTML = `<div class="eyebrow">Result</div><div class="big-num"><b>${score}/${Qs.length}</b><span>${score >= 8 ? 'Excellent!' : score >= 5 ? 'Good, revise the wrong ones' : 'Keep practising, you will get there'}</span></div><p class="muted">Best score: ${best}/${Qs.length}</p><button class="btn white hoverable" id="again" style="margin-top:14px">New quiz</button>`;
+      $('again').onclick = startQuiz; return;
+    }
+    const q = Qs[i];
+    $('quiz').innerHTML = `<div class="eyebrow">Question ${i + 1} of ${Qs.length}</div><h3 style="margin:10px 0">${esc(q.q)}</h3>` +
+      q.o.map((o, k) => `<button class="opt-btn liquid-glass hoverable" data-k="${k}">${esc(o)}</button>`).join('') + '<div id="ex" class="muted" style="margin-top:8px"></div>';
+    $('quiz').onclick = e => {
+      const b = e.target.closest('[data-k]'); if (!b || locked) return; locked = true;
+      const k = Number(b.dataset.k); if (k === q.a) score++;
+      $('quiz').querySelectorAll('[data-k]').forEach(x => x.classList.add(Number(x.dataset.k) === q.a ? 'ok' : (x === b ? 'no' : 'x')));
+      $('ex').innerHTML = esc(q.e) + '<br><button class="btn white hoverable sm" id="nx" style="margin-top:10px">' + (i + 1 >= Qs.length ? 'See result' : 'Next') + '</button>';
+      $('nx').onclick = () => { i++; show(); };
+    };
+  }
+  startQuiz();
+  /* tutor */
+  const add = (c, t) => { const d = document.createElement('div'); d.className = 'bub ' + c; d.textContent = t; $('log').appendChild(d); $('log').scrollTop = 1e6; return d; };
+  async function ask(text) {
+    text = (text || $('q').value).trim(); if (!text) return; $('q').value = '';
+    add('me', text);
+    try {
+      const r = await api('/api/pack/math/ask', { q: text });
+      add('ai', (r.title ? r.title + '\n\n' : '') + r.answer);
+      $('sg').innerHTML = (r.topics || []).map(t => `<button class="chip liquid-glass hoverable">${esc(t)}</button>`).join('');
+    } catch (e) { add('ai', e.message); }
+  }
+  $('ask').onclick = () => ask();
+  $('q').onkeydown = e => { if (e.key === 'Enter') ask(); };
+  $('sg').onclick = e => { const c = e.target.closest('.chip'); if (c) ask(c.textContent); };
+}
+</script>
+</body>
+</html>

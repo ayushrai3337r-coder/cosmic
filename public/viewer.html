@@ -12,7 +12,9 @@ html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .vbar{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;z-index:20;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 20px;border-radius:9999px}
 .vbar strong{flex:1;font-weight:500;font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #pages{position:relative;z-index:10;display:flex;flex-direction:column;align-items:center;gap:12px;padding:84px 0 40px}
-.pg{background:#fff;border-radius:12px;overflow:hidden;max-width:100%;pointer-events:none}
+.pg{background:#fff;border-radius:10px;overflow:hidden;max-width:none;flex:none;pointer-events:none}
+html,body{overflow-x:hidden}
+#pages.tabbed{padding-top:128px}
 .pg canvas{display:block;width:100%;height:100%}
 .state{position:relative;z-index:10;text-align:center;padding:140px 24px;color:rgba(255,255,255,.7)}
 .state a{display:inline-block;margin-top:16px;text-decoration:underline}
@@ -63,12 +65,13 @@ try {
   const id = Number(new URLSearchParams(location.search).get('id')) || 0;
 
   /* a saved copy (kept only in this app's private storage) opens without internet */
-  let meta = await offlineMeta(me.id, id);
+  const F = Number(new URLSearchParams(location.search).get('f')) || 0;
+  let meta = F ? null : await offlineMeta(me.id, id);
   let saved = offlineValid(meta) ? meta : null;
   let f = null;
   if (!saved) {
-    const W0 = Math.min(window.innerWidth - 24, 900), d0 = Math.min(window.devicePixelRatio || 1, 1.5);
-    try { f = await api('/api/notes/' + id + '/file?w=' + Math.min(1400, Math.max(480, Math.round(W0 * d0 / 100) * 100))); }
+    const W0 = Math.min(Math.round(window.innerWidth * 1.1), 1300), d0 = Math.min(window.devicePixelRatio || 1, 2);
+    try { f = await api('/api/notes/' + id + '/file?f=' + F + '&w=' + Math.min(2000, Math.max(480, Math.round(W0 * d0 / 100) * 100))); }
     catch (e) {
       if (e.offline) throw new Error(meta ? 'Connect to the internet once to renew your saved notes.' : 'No internet connection. Save notes offline while you are online to read them anywhere.');
       throw e;
@@ -82,8 +85,17 @@ try {
   lastNote.set({ id, title: $('t').textContent });
   setInterval(() => { if (!document.hidden) study.add(1); }, 60000);
   const mark = (me.email || me.phone || 'AR Academy') + '  #' + me.id;
-  const W = Math.min(window.innerWidth - 24, 900);
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  /* pages are drawn slightly larger than the screen (about 10%) so the text is easy to read without pinching */
+  const W = Math.min(Math.round(window.innerWidth * 1.1), 1300);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (f && f.files && f.files.length) {
+    $('pages').classList.add('tabbed');
+    const bar = document.createElement('div');
+    bar.className = 'vtabs';
+    bar.innerHTML = f.files.map(x => `<button class="chip liquid-glass hoverable ${x.i === F ? 'on' : ''}" data-f="${x.i}">${x.title.replace(/</g, '&lt;')}</button>`).join('') + '<a class="chip liquid-glass hoverable" href="/pack">Quiz &amp; AI</a>';
+    bar.onclick = e => { const c = e.target.closest('[data-f]'); if (c && Number(c.dataset.f) !== F) location.replace('/viewer?id=' + id + (Number(c.dataset.f) ? '&f=' + c.dataset.f : '')); };
+    document.body.appendChild(bar);
+  }
 
   async function getImg(i) {
     if (!saved) return loadImg(f.pages[i]);
@@ -136,6 +148,7 @@ try {
 
   /* save / remove the offline copy */
   const sv = $('sv');
+  if (F) sv.style.display = 'none';
   let isSaved = !!meta;
   const label = () => { sv.textContent = isSaved ? 'Saved offline' : 'Save offline'; sv.hidden = !navigator.onLine && !isSaved; };
   label();

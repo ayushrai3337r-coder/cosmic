@@ -44,6 +44,22 @@ const limit = (name, max, ms) => (req, res, next) => {
   next();
 };
 
+/* limits that survive serverless restarts (stored in the database) */
+const ipOf = req => String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+async function dbLimit(key, max, secs) {
+  const c = (await sql`select count(*)::int as c from rl where k = ${key} and t > now() - make_interval(secs => ${secs})`)[0].c;
+  if (c >= max) return false;
+  await sql`insert into rl (k) values (${key})`;
+  if (Math.random() < 0.02) sql`delete from rl where t < now() - interval '1 day'`.catch(() => {});
+  return true;
+}
+const dbl = (name, max, secs) => wrap(async (req, res, next) => {
+  if (!(await dbLimit(name + '|' + ipOf(req), max, secs))) return res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
+  next();
+});
+/* one global cap per address, against scripts and bots */
+app.use('/api', limit('all', 400, 60000));
+
 function signUpload(publicId, formats) {
   const params = { allowed_formats: formats, public_id: publicId, timestamp: Math.round(Date.now() / 1000), type: 'authenticated' };
   const signature = cloudinary.utils.api_sign_request(params, E.CLOUDINARY_API_SECRET);
@@ -51,7 +67,7 @@ function signUpload(publicId, formats) {
 }
 
 async function googleUser(idToken) {
-  const { payload } = await jwtVerify(idToken, JWKS, { issuer: 'https://securetoken.google.com/' + E.FIREBASE_PROJECT_ID, audience: E.FIREBASE_PROJECT_ID });
+  const { payload } = await jwtVerify(idToken, JWKS, { issuer: 'https://securetoken.google.com/' + E.FIREBASE_PROJECT_ID, audience: E.FIREBASE_PROJECT_ID, maxTokenAge: '15m' });
   if (!payload.sub || !payload.email || payload.email_verified !== true) throw new Error('bad token');
   if (payload.firebase && payload.firebase.sign_in_provider !== 'google.com') throw new Error('bad provider');
   return { uid: payload.sub, email: String(payload.email).toLowerCase(), name: String(payload.name || '') };
@@ -91,7 +107,8 @@ const auth = wrap(async (req, res, next) => {
 const adminSig = exp => crypto.createHmac('sha256', 'admin|' + SECRET).update(exp).digest('hex');
 const makeAdmin = () => { const exp = String(Date.now() + 8 * 3600 * 1000); return exp + '.' + adminSig(exp); };
 const okAdmin = t => { if (SECRET.length < 16) return false; const [exp, sig] = String(t || '').split('.'); return !!exp && !!sig && Number(exp) > Date.now() && same(sig, adminSig(exp)); };
-const adminOnly = (req, res, next) => okAdmin(req.headers['x-admin-token']) ? next() : res.status(401).json({ error: 'Admin sign in required' });
+const adminHits = limit('adminapi', 240, 60000);
+const adminOnly = (req, res, next) => adminHits(req, res, () => okAdmin(req.headers['x-admin-token']) ? next() : res.status(401).json({ error: 'Admin sign in required' }));
 
 /* secret admin page: the address comes from ADMIN_PATH (example x-4827361905); without it a private one is derived from your secrets */
 const ADMIN_PATH = String(/^\/?x-\d{6,}$/.test(E.ADMIN_PATH || '') ? E.ADMIN_PATH : ('x-' + (BigInt('0x' + sha('admin-path|' + SECRET + '|' + (E.ADMIN_PASSWORD || '')).slice(0, 14)) % 10000000000n).toString().padStart(10, '0'))).replace(/^\/+/, '');
@@ -109,7 +126,7 @@ app.get('/api/config', (req, res) => res.json({
 }));
 
 /* ---------- auth ---------- */
-app.post('/api/auth/login', limit('login', 20, 60000), wrap(async (req, res) => {
+app.post('/api/auth/login', limit('login', 20, 60000), dbl('login', 40, 600), wrap(async (req, res) => {
   const dev = String(req.body.deviceId || '');
   if (!DEV_RE.test(dev)) return res.status(400).json({ error: 'Bad request' });
   let g;
@@ -122,7 +139,7 @@ app.post('/api/auth/login', limit('login', 20, 60000), wrap(async (req, res) => 
 }));
 
 /* the app signs in through the phone browser, then trades a short one-time code for a session */
-app.post('/api/auth/app-code', limit('login', 20, 60000), wrap(async (req, res) => {
+app.post('/api/auth/app-code', limit('login', 20, 60000), dbl('login', 40, 600), wrap(async (req, res) => {
   const ch = String(req.body.challenge || '');
   if (!/^[a-f0-9]{64}$/.test(ch)) return res.status(400).json({ error: 'Bad request' });
   let g;
@@ -137,7 +154,7 @@ app.post('/api/auth/app-code', limit('login', 20, 60000), wrap(async (req, res) 
   res.json({ code });
 }));
 
-app.post('/api/auth/exchange', limit('login', 20, 60000), wrap(async (req, res) => {
+app.post('/api/auth/exchange', limit('login', 20, 60000), dbl('login', 40, 600), wrap(async (req, res) => {
   const code = String(req.body.code || ''), v = String(req.body.verifier || ''), dev = String(req.body.deviceId || '');
   if (!/^[a-f0-9]{48}$/.test(code) || !v || !DEV_RE.test(dev)) return res.status(400).json({ error: 'Bad request' });
   const row = (await sql`delete from app_codes where code_hash = ${sha(code)} and expires_at > now() returning user_id, challenge`)[0];
@@ -172,7 +189,7 @@ app.patch('/api/me', auth, wrap(async (req, res) => {
 /* ---------- notes and orders ---------- */
 app.get('/api/notes', auth, wrap(async (req, res) => {
   res.json(await sql`
-    select n.id, n.title, n.description, n.board, n.branch, n.medium, n.semester, n.subject_code as "subjectCode", n.price,
+    select n.id, n.title, n.description, n.board, n.branch, n.medium, n.semester, n.subject_code as "subjectCode", n.price, n.perks, n.old_price as "oldPrice", n.pack, jsonb_array_length(n.extras) as "extraCount",
       o.status, coalesce(o.has_shot, false) as "hasShot"
     from notes n
     left join lateral (
@@ -260,18 +277,51 @@ async function autoCheck(o, pid) {
   return 'pending';
 }
 
-/* No API key: approve at once, but never the same image twice. You review later in the admin panel and can Reject (access is removed). */
+/* Simple checks without any AI. A clean screenshot is approved at once. Anything unusual stays pending with the reasons, so you can look at it in the admin panel. */
+function imgInfo(b) {
+  if (b[0] === 0x89 && b[1] === 0x50 && b.length > 24) return { t: 'png', w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  if (b[0] === 0xFF && b[1] === 0xD8) {
+    let i = 2;
+    while (i < b.length - 9) {
+      if (b[i] !== 0xFF) { i++; continue; }
+      const m = b[i + 1];
+      if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) return { t: 'jpg', h: b.readUInt16BE(i + 5), w: b.readUInt16BE(i + 7) };
+      const len = b.readUInt16BE(i + 2);
+      if (len < 2) break;
+      i += 2 + len;
+    }
+    return { t: 'jpg' };
+  }
+  return { t: 'other' };
+}
+const EDITORS = /Photoshop|Adobe|GIMP|Canva|Snapseed|PicsArt|Lightroom|Paint\.NET|Pixelmator|Fotor|Remini|Facetune|Midjourney|DALL|Stable Diffusion|FaceApp|Inshot/i;
+async function screenFlags(o, buf) {
+  const f = [], info = imgInfo(buf), head = buf.subarray(0, 200000).toString('latin1');
+  if (EDITORS.test(head)) f.push('image editor name found inside the file');
+  if (info.t === 'jpg' && /Exif\0\0/.test(head) && /\0(Apple|SAMSUNG|samsung|OnePlus|Xiaomi|vivo|OPPO|realme|motorola|Canon|NIKON|SONY)\0/.test(head)) f.push('has camera data (may be a photo of another screen)');
+  if (info.w && info.h) {
+    if (info.w < 400) f.push('very small picture (' + info.w + 'x' + info.h + ')');
+    const r = info.h / info.w;
+    if (r < 1.5 || r > 2.7) f.push('unusual shape for a phone screenshot (' + info.w + 'x' + info.h + ')');
+  }
+  if (buf.length < 25000) f.push('very small file (' + Math.round(buf.length / 1024) + ' KB)');
+  const age = (Date.now() - new Date(o.created_at).getTime()) / 1000;
+  if (age < 20) f.push('uploaded only ' + Math.round(age) + ' seconds after starting the payment');
+  const bad = (await sql`select count(*)::int as c from orders where user_id = ${o.user_id} and status = 'rejected' and created_at > now() - interval '1 day'`)[0].c;
+  if (bad >= 2) f.push('this student already had ' + bad + ' rejected payments today');
+  return f;
+}
 async function quickApprove(o, pid) {
   const img = await fetch(signedUrl(pid, 'image'), { signal: AbortSignal.timeout(12000) });
   if (!img.ok) throw new Error('image fetch ' + img.status);
   const buf = Buffer.from(await img.arrayBuffer());
-  if (buf.length < 5000) { await sql`update orders set status = 'rejected', auto_note = 'Image too small to be a payment screenshot' where id = ${o.id}`; return 'rejected'; }
+  const rej = async note => { await sql`update orders set status = 'rejected', auto_note = ${note} where id = ${o.id}`; return 'rejected'; };
+  if (buf.length < 5000) return rej('Image too small to be a payment screenshot');
   try { await sql`update orders set shot_hash = ${sha(buf.toString('base64'))} where id = ${o.id}`; }
-  catch (e) {
-    if (e.code === '23505') { await sql`update orders set status = 'rejected', auto_note = 'This image was already used for another payment' where id = ${o.id}`; return 'rejected'; }
-    throw e;
-  }
-  await sql`update orders set status = 'approved', auto_note = 'Approved automatically. Please check the screenshot' where id = ${o.id} and status = 'pending'`;
+  catch (e) { if (e.code === '23505') return rej('This image was already used for another payment'); throw e; }
+  const flags = await screenFlags(o, buf);
+  if (flags.length) { await sql`update orders set auto_note = ${'Needs your review: ' + flags.join('; ')} where id = ${o.id}`; return 'pending'; }
+  await sql`update orders set status = 'approved', auto_note = 'Approved automatically. Nothing unusual found, but please still check the screenshot' where id = ${o.id} and status = 'pending'`;
   return 'approved';
 }
 
@@ -281,7 +331,7 @@ app.post('/api/orders/:id/shot-sign', auth, limit('sign', 20, 60000), wrap(async
   res.json(signUpload('cosmic/shots/' + o.id + '_' + crypto.randomBytes(6).toString('hex'), 'jpg,jpeg,png,webp'));
 }));
 
-app.post('/api/orders/:id/shot', auth, wrap(async (req, res) => {
+app.post('/api/orders/:id/shot', auth, dbl('shot', 30, 3600), wrap(async (req, res) => {
   const o = await myPendingOrder(req), pid = String(req.body.publicId || '');
   if (!o || !pid.startsWith('cosmic/shots/' + o.id + '_') || !/^[\w\/-]+$/.test(pid)) return res.status(400).json({ error: 'Invalid upload' });
   await sql`update orders set shot_public_id = ${pid} where id = ${o.id}`;
@@ -338,17 +388,65 @@ app.get('/api/notes/:id/file', auth, limit('file', 40, 60000), wrap(async (req, 
   const id = parseInt(req.params.id) || 0;
   const paid = await sql`select 1 from orders where user_id = ${req.user.id} and note_id = ${id} and status = 'approved'`;
   if (!paid[0]) return res.status(403).json({ error: 'Not unlocked yet' });
-  const n = (await sql`select title, pdf_public_id, pages from notes where id = ${id}`)[0];
+  const n = (await sql`select title, pdf_public_id, pages, extras from notes where id = ${id}`)[0];
   if (!n) return res.status(404).json({ error: 'Notes not found' });
-  if (!n.pages) return res.status(409).json({ error: 'These notes are being updated. Please try again later.' });
-  const w = Math.min(1400, Math.max(480, parseInt(req.query.w) || 1000));
+  const extras = Array.isArray(n.extras) ? n.extras : [];
+  const fi = parseInt(req.query.f) || 0;
+  const cur = fi === 0 ? { title: n.title, pid: n.pdf_public_id, pages: n.pages } : (extras[fi - 1] ? { title: extras[fi - 1].title, pid: extras[fi - 1].pid, pages: extras[fi - 1].pages } : null);
+  if (!cur) return res.status(404).json({ error: 'File not found' });
+  if (!cur.pages) return res.status(409).json({ error: 'These notes are being updated. Please try again later.' });
+  const w = Math.min(2000, Math.max(480, parseInt(req.query.w) || 1200));
   const pages = [];
-  for (let i = 1; i <= n.pages; i++) pages.push(pageUrl(n.pdf_public_id, i, w));
-  res.json({ title: n.title, pages });
+  for (let i = 1; i <= cur.pages; i++) pages.push(pageUrl(cur.pid, i, w));
+  const files = extras.length ? [{ i: 0, title: 'Important Questions' }, ...extras.map((x, k) => ({ i: k + 1, title: x.title }))] : [];
+  res.json({ title: cur.title, pages, files, f: fi });
+}));
+
+/* ---------- combo extras: quiz and AI tutor (no AI model, only the saved questions) ---------- */
+let PACK = null;
+const pack = () => PACK || (PACK = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'private', 'math.json'), 'utf8')));
+const hasPack = async uid => !!(await sql`select 1 from orders o join notes n on n.id = o.note_id where o.user_id = ${uid} and o.status = 'approved' and n.pack = 'math' limit 1`)[0];
+const packOnly = wrap(async (req, res, next) => (await hasPack(req.user.id)) ? next() : res.status(403).json({ error: 'Unlock the Basic Mathematics combo to use this.', code: 'LOCKED' }));
+app.get('/api/pack/math', auth, wrap(async (req, res) => res.json({ unlocked: await hasPack(req.user.id) })));
+app.get('/api/pack/math/quiz', auth, packOnly, limit('quiz', 60, 60000), (req, res) => {
+  const all = pack().quiz, n = Math.min(20, Math.max(5, parseInt(req.query.n) || 10));
+  const idx = all.map((_, i) => i).sort(() => Math.random() - .5).slice(0, n);
+  res.json(idx.map(i => all[i]));
+});
+const STOP = new Set('the a an of to is are in on for and or how what why do does i me my can you please tell explain find solve with from this that it be by as at'.split(' '));
+const SYN = { sd: 'standard deviation', cv: 'coefficient variation', md: 'mean deviation', adj: 'adjoint', inv: 'inverse', diff: 'differentiation', derivative: 'differentiation', dy: 'differentiation', log: 'logarithm', trig: 'trigonometry', max: 'maximum', min: 'minimum', gradient: 'slope', perpendicular: 'distance', consistent: 'consistency' };
+const toks = t => String(t).toLowerCase().replace(/[^a-z0-9⁻¹²³]+/g, ' ').split(' ').filter(Boolean).flatMap(w => (SYN[w] ? SYN[w].split(' ') : [w])).filter(w => !STOP.has(w));
+app.post('/api/pack/math/ask', auth, packOnly, limit('ask', 40, 60000), (req, res) => {
+  const q = clean(req.body.q, 200), qt = toks(q);
+  if (!qt.length) return res.json({ answer: 'Type your doubt, for example "how to find mean deviation" or "matrix inversion method".', topics: [] });
+  const scored = pack().kb.map(e => {
+    const kt = new Set(toks(e.k + ' ' + e.t));
+    let sc = 0;
+    for (const w of qt) { if (kt.has(w)) sc += 3; else for (const k of kt) if (w.length >= 4 && k.length >= 4 && (k.startsWith(w.slice(0, 4)) || w.startsWith(k.slice(0, 4)))) { sc += 1.5; break; } }
+    return { e, sc };
+  }).sort((a, b) => b.sc - a.sc);
+  if (scored[0].sc < 3) return res.json({ answer: 'I am the AR Academy tutor and I only know the topics of Basic Mathematics (311302). Try asking about: ' + 'matrix inversion, partial fractions, trigonometry identities, straight line, differentiation, maxima minima, radius of curvature, or statistics (mean deviation, standard deviation, coefficient of variation).', topics: [] });
+  res.json({ title: scored[0].e.t, answer: scored[0].e.a, topics: scored.slice(1, 4).filter(x => x.sc >= 3).map(x => x.e.t) });
+});
+
+/* in-app update: the app asks which build is newest */
+let VC = { t: 0, v: null };
+app.get('/api/app-version', wrap(async (req, res) => {
+  const repo = E.GITHUB_REPO || 'ayushrai3337r-coder/cosmic';
+  if (Date.now() - VC.t > 600000) {
+    VC.t = Date.now();
+    try {
+      const r = await fetch('https://api.github.com/repos/' + repo + '/releases/latest', { headers: { 'user-agent': 'ar-academy' }, signal: AbortSignal.timeout(8000) });
+      const j = await r.json(), m = /^app-(\d+)$/.exec(j.tag_name || '');
+      if (m) VC.v = { code: Number(m[1]), url: 'https://github.com/' + repo + '/releases/download/' + j.tag_name + '/ar-academy.apk' };
+    } catch (e) {}
+  }
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json(VC.v || { code: 0, url: '' });
 }));
 
 /* ---------- admin ---------- */
-app.post('/api/admin/login', limit('admin', 8, 600000), wrap(async (req, res) => {
+app.post('/api/admin/login', limit('admin', 8, 600000), dbl('adminlogin', 10, 900), wrap(async (req, res) => {
   if (!E.ADMIN_PASSWORD) return res.status(503).json({ error: 'ADMIN_PASSWORD is not set in Vercel environment variables' });
   if (SECRET.length < 16) return res.status(503).json({ error: 'TOKEN_SECRET is missing or too short (use 32+ characters) in Vercel environment variables' });
   if (!same(String(req.body.password || '').trim(), String(E.ADMIN_PASSWORD).trim())) {
@@ -363,7 +461,7 @@ app.get('/api/admin/data', adminOnly, wrap(async (req, res) => {
     sql`select o.id, o.amount, o.status, o.created_at as "createdAt", o.shot_public_id, o.utr, o.auto_note as "autoNote",
           u.first_name || ' ' || u.last_name as "userName", coalesce(u.email, u.phone) as phone, n.title
         from orders o join users u on u.id = o.user_id join notes n on n.id = o.note_id order by o.created_at desc limit 500`,
-    sql`select id, title, board, branch, medium, semester, subject_code as "subjectCode", price, pages, active, created_at as "createdAt" from notes order by created_at desc limit 500`,
+    sql`select id, title, board, branch, medium, semester, subject_code as "subjectCode", price, old_price as "oldPrice", pack, jsonb_array_length(extras) as "extraCount", pages, active, created_at as "createdAt" from notes order by created_at desc limit 500`,
     sql`select u.id, u.first_name || ' ' || u.last_name as name, coalesce(u.email, u.phone) as phone, u.board, u.branch, u.created_at as "createdAt",
           (u.device_id is not null) as locked,
           (select count(*)::int from orders o where o.user_id = u.id and o.status = 'approved') as unlocked
@@ -398,18 +496,35 @@ app.post('/api/admin/notes', adminOnly, wrap(async (req, res) => {
   catch (e) { return res.status(400).json({ error: 'Cloudinary could not find the uploaded PDF' }); }
   const pages = Number(info.pages) || 0;
   if (pages < 1) return res.status(400).json({ error: 'Could not read the pages of this PDF' });
+  const extras = [];
+  for (const x of (Array.isArray(b.extras) ? b.extras : []).slice(0, 4)) {
+    const xp = String((x && x.pid) || '');
+    if (!xp.startsWith('cosmic/notes/') || !clean(x.title, 60)) return res.status(400).json({ error: 'Each extra PDF needs a name' });
+    let xi;
+    try { xi = await cloudinary.api.resource(xp, { resource_type: 'image', type: 'authenticated', pages: true }); } catch (e) { return res.status(400).json({ error: 'Cloudinary could not find an extra PDF' }); }
+    extras.push({ title: clean(x.title, 60), pid: xp, pages: Number(xi.pages) || 0 });
+  }
+  const perks = String(b.perks || '').split('\n').map(x => clean(x, 80)).filter(Boolean).slice(0, 10).join('\n');
+  const oldPrice = Math.max(0, Math.round(Number(b.oldPrice)) || 0), packName = b.pack === 'math' ? 'math' : '';
   const board = b.board === 'ssc' ? 'ssc' : 'msbte';
   const sems = (Array.isArray(b.semesters) && b.semesters.length ? b.semesters : [b.semester]).map(x => clean(x, 10)).filter(Boolean).slice(0, 8);
   const brs = board === 'ssc' ? ['ssc-general'] : (Array.isArray(b.branches) && b.branches.length ? b.branches : [b.branch]).map(x => clean(x, 30)).filter(Boolean).slice(0, 20);
   if (!sems.length || !brs.length) return res.status(400).json({ error: 'Choose a department and a semester' });
   let made = 0;
   for (const br of brs) for (const sem of sems) {
-    await sql`insert into notes (title, description, board, branch, medium, semester, subject_code, price, pdf_public_id, pages)
+    await sql`insert into notes (title, description, board, branch, medium, semester, subject_code, price, pdf_public_id, pages, perks, old_price, pack, extras)
       values (${clean(b.title, 120)}, ${clean(b.description, 400)}, ${board}, ${br}, ${MEDIUMS.includes(b.medium) ? b.medium : ''},
-        ${sem}, ${clean(b.subjectCode, 20)}, ${price}, ${pid}, ${pages})`;
+        ${sem}, ${clean(b.subjectCode, 20)}, ${price}, ${pid}, ${pages}, ${perks}, ${oldPrice}, ${packName}, ${JSON.stringify(extras)}::jsonb)`;
     made++;
   }
   res.json({ id: made, pages, made });
+}));
+
+app.post('/api/admin/notes/:id/price', adminOnly, wrap(async (req, res) => {
+  const price = Math.round(Number(req.body.price)), old = Math.max(0, Math.round(Number(req.body.oldPrice)) || 0);
+  if (!(price >= 0 && price <= 100000)) return res.status(400).json({ error: 'Bad price' });
+  await sql`update notes set price = ${price}, old_price = ${old} where id = ${parseInt(req.params.id) || 0}`;
+  res.json({ ok: true });
 }));
 
 app.post('/api/admin/notes/:id/toggle', adminOnly, wrap(async (req, res) => {
