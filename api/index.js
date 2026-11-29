@@ -188,7 +188,8 @@ app.patch('/api/me', auth, wrap(async (req, res) => {
 
 /* ---------- notes and orders ---------- */
 app.get('/api/notes', auth, wrap(async (req, res) => {
-  res.json(await sql`
+  try {
+    return res.json(await sql`
     select n.id, n.title, n.description, n.board, n.branch, n.medium, n.semester, n.subject_code as "subjectCode", n.price, n.perks, n.old_price as "oldPrice", n.pack, jsonb_array_length(n.extras) as "extraCount",
       o.status, coalesce(o.has_shot, false) as "hasShot"
     from notes n
@@ -197,6 +198,18 @@ app.get('/api/notes', auth, wrap(async (req, res) => {
       order by case status when 'approved' then 1 when 'pending' then 2 else 3 end limit 1
     ) o on true
     where n.active order by n.created_at desc limit 500`);
+  } catch (e) {
+    console.error('notes: run npm run db', e.message);
+    res.json(await sql`
+    select n.id, n.title, n.description, n.board, n.branch, n.medium, n.semester, n.subject_code as "subjectCode", n.price,
+      o.status, coalesce(o.has_shot, false) as "hasShot"
+    from notes n
+    left join lateral (
+      select status, (shot_public_id is not null) as has_shot from orders where user_id = ${req.user.id} and note_id = n.id
+      order by case status when 'approved' then 1 when 'pending' then 2 else 3 end limit 1
+    ) o on true
+    where n.active order by n.created_at desc limit 500`);
+  }
 }));
 
 app.post('/api/orders', auth, limit('order', 30, 60000), wrap(async (req, res) => {

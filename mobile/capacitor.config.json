@@ -4,9 +4,21 @@
   "webDir": "www",
   "backgroundColor": "#000000",
   "server": {
-    "url": "https://ar-academy.site/intro",
+    "url": "https://cosmic-sale.vercel.app/intro",
     "androidScheme": "https",
-    "cleartext": false
+    "cleartext": false,
+    "allowNavigation": [
+      "ar-academy.site",
+      "*.ar-academy.site",
+      "cosmic-sale.vercel.app",
+      "*.vercel.app",
+      "accounts.google.com",
+      "*.google.com",
+      "*.googleapis.com",
+      "*.firebaseapp.com",
+      "*.gstatic.com",
+      "res.cloudinary.com"
+    ]
   },
   "android": {
     "appendUserAgent": "CosmicApp",
