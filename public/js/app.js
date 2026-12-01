@@ -65,6 +65,9 @@ export async function api(path, body, opts = {}) {
   if (t) headers.Authorization = 'Bearer ' + t;
   if (opts.admin) headers['x-admin-token'] = sessionStorage.getItem('at') || '';
   const cacheKey = body === undefined && !opts.method && CACHED.includes(path) ? 'cosmic_c_' + path : null;
+  if (cacheKey === 'cosmic_c_/api/me') {
+    try { const c = localStorage.getItem(cacheKey); if (c) { fetch(path, { headers }).then(x => x.ok ? x.text() : null).then(t => { if (t) localStorage.setItem(cacheKey, t); }).catch(() => {}); return JSON.parse(c); } } catch (e) {}
+  }
   let r;
   try {
     r = await fetch(path, {

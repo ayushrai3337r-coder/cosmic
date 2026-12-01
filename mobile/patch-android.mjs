@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { addNative } from './native-extra.mjs';
 
 const base = 'android/app/src/main';
 const pkg = 'com.aracademy.app';
@@ -26,8 +25,6 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
   public void onCreate(Bundle savedInstanceState) {
     getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
     registerPlugin(UpiPlugin.class);
-    registerPlugin(UpdaterPlugin.class);
-    registerPlugin(FocusLockPlugin.class);
     super.onCreate(savedInstanceState);
   }
 
@@ -89,6 +86,16 @@ public class UpiPlugin extends Plugin {
     JSObject ret = new JSObject();
     ret.put("apps", out);
     call.resolve(ret);
+  }
+
+  @PluginMethod
+  public void version(PluginCall call) {
+    try {
+      PackageInfo pi = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+      JSObject r = new JSObject();
+      r.put("code", Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+      call.resolve(r);
+    } catch (Exception e) { call.reject("No version"); }
   }
 
   @PluginMethod
@@ -160,7 +167,6 @@ if (!m.includes('android:scheme="upi"')) {
 </manifest>`);
 }
 m = m.replace('android:allowBackup="true"', 'android:allowBackup="false"');
-m = addNative(m, dir, pkg);
 fs.writeFileSync(base + '/AndroidManifest.xml', m);
 
 /* AR Academy icons and splash */

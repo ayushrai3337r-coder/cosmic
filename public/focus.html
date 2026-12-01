@@ -54,7 +54,6 @@ view.innerHTML = `
         <div class="goal-row" style="margin-top:12px"><span class="muted">Play automatically with the timer</span><span class="stepper"><button id="bn-a"></button></span></div>
         <div style="display:flex;gap:8px;margin-top:12px;align-items:center"><button class="btn liquid-glass hoverable sm" id="bn-t">Play now</button><input type="range" id="bn-v" min="5" max="60" value="25" style="flex:1" aria-label="Volume"></div>
       </div>
-      <div class="card liquid-glass reveal" id="blk" style="--d:.36s" hidden><div class="eyebrow">Block apps while studying</div><div id="blk-b"></div></div>
       <div class="card liquid-glass reveal" style="--d:.4s"><div class="eyebrow">Exam countdown</div>
         <div id="cd"></div>
         <div class="two" style="margin-top:12px"><input class="input" id="en" placeholder="Exam name" maxlength="30"><input class="input" id="ed" type="date"></div>
@@ -192,47 +191,6 @@ $('bn-t').onclick = () => (BN.nodes ? binStop() : (B.hz ? binStart() : toast('Ch
 $('bn-v').value = B.vol;
 $('bn-v').oninput = e => { B.vol = Number(e.target.value); pref.set('bin', B); if (BN.nodes) BN.nodes.g.gain.value = B.vol / 100 * .5; };
 binDraw();
-
-/* block distracting apps (Android app only) */
-import('/js/native.js').then(async N => {
-  const F = N.plug('FocusLock');
-  if (!F) return;
-  $('blk').hidden = false;
-  let apps = [], pick = new Set(pref.get('blk', [])), q = '';
-  const box = $('blk-b');
-  async function draw() {
-    const st = await F.status();
-    if (st.left > 0) {
-      box.innerHTML = `<div class="big-num"><b>${Math.ceil(st.left / 60)}</b><span>min of focus mode left</span></div><p class="muted" style="margin:8px 0 12px;font-size:.78rem">The apps you chose are paused until the timer ends.</p><button class="btn liquid-glass hoverable sm" id="bk-x">Stop now</button>`;
-      $('bk-x').onclick = async () => { await F.stop(); draw(); };
-      return;
-    }
-    if (!st.usage || !st.overlay) {
-      box.innerHTML = `<p class="muted" style="margin:8px 0 12px;font-size:.78rem">To pause other apps, Android needs two permissions. AR Academy only checks which app is on screen. It never reads what you do inside it, and nothing leaves your phone.</p>
-        <button class="btn liquid-glass hoverable sm block" id="bk-u" ${st.usage ? 'disabled' : ''}>1. Usage access ${st.usage ? '(done)' : ''}</button>
-        <button class="btn liquid-glass hoverable sm block" id="bk-o" style="margin-top:8px" ${st.overlay ? 'disabled' : ''}>2. Display over other apps ${st.overlay ? '(done)' : ''}</button>
-        <p class="muted" style="margin-top:10px;font-size:.7rem">After allowing, come back to this page.</p>`;
-      $('bk-u').onclick = () => F.openUsage(); $('bk-o').onclick = () => F.openOverlay();
-      return;
-    }
-    if (!apps.length) { try { apps = (await F.apps()).apps.sort((a, b) => a.name.localeCompare(b.name)); } catch (e) {} }
-    const list = apps.filter(a => !q || a.name.toLowerCase().includes(q));
-    box.innerHTML = `<input class="input" id="bk-q" placeholder="Search apps" value="${esc(q)}" style="margin:8px 0">
-      <div class="songs" style="max-height:220px;overflow:auto">${list.map(a => `<label class="song" style="cursor:pointer"><span>${esc(a.name)}</span><input type="checkbox" data-p="${esc(a.package)}" ${pick.has(a.package) ? 'checked' : ''}></label>`).join('')}</div>
-      <div class="two" style="margin-top:12px"><label class="field"><span>Block for (minutes)</span><input class="input" id="bk-m" type="number" min="5" max="720" value="${pref.get('blkmin', 45)}"></label><button class="btn white hoverable" id="bk-go" style="align-self:end">Start</button></div>`;
-    $('bk-q').oninput = e => { q = e.target.value.toLowerCase(); draw(); };
-    box.querySelectorAll('[data-p]').forEach(x => x.onchange = () => { x.checked ? pick.add(x.dataset.p) : pick.delete(x.dataset.p); pref.set('blk', [...pick]); });
-    $('bk-go').onclick = async () => {
-      const m = Math.min(720, Math.max(5, Number($('bk-m').value) || 45));
-      if (!pick.size) return toast('Tick at least one app');
-      pref.set('blkmin', m);
-      try { await F.start({ packages: [...pick], minutes: m }); toast('Focus mode on for ' + m + ' minutes'); } catch (e) { toast('Allow the two permissions first'); }
-      draw();
-    };
-  }
-  draw();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(); });
-});
 
 /* exam countdown */
 function cd() {

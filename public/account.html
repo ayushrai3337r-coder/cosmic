@@ -35,15 +35,14 @@ view.innerHTML = `
   </div>`;
 const $ = id => document.getElementById(id);
 import('/js/native.js').then(N => {
-  if (!N.plug('Updater')) return;
+  if (!N.plug('Upi')) return;
   view.insertAdjacentHTML('beforeend', `<div class="card liquid-glass" style="max-width:560px;margin-top:14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div class="grow"><h3>App update</h3><div class="muted" id="ua-s">Get the newest version without deleting the app.</div></div><button class="btn liquid-glass-strong hoverable" id="ua">Check for update</button></div>`);
   $('ua').onclick = async () => {
     $('ua').disabled = true; $('ua-s').textContent = 'Checking...';
     const l = await N.checkUpdate();
     if (!l) { $('ua-s').textContent = 'You have the latest version.'; $('ua').disabled = false; return; }
-    $('ua-s').textContent = 'Downloading...';
-    const ok = await N.runUpdate(l, p => { $('ua-s').textContent = 'Downloading ' + p + '%'; });
-    $('ua-s').textContent = ok ? 'Tap Install on the next screen.' : 'Update did not start. Try again.';
+    $('ua-s').textContent = 'New version found. Download starts in your browser.';
+    N.runUpdate(l);
     $('ua').disabled = false;
   };
 });

@@ -11,13 +11,13 @@ h1 em,h2 em,h3 em,.italic{font-family:'Source Serif 4',serif;font-style:italic;f
 .ic{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 
 /* still background photo (put your picture at public/bg.jpg). If it is missing the dark gradient shows. */
-body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
-  background:url(/bg.jpg) center/cover no-repeat,radial-gradient(ellipse 70% 50% at 15% 0%,rgba(25,230,140,.20),transparent 70%),radial-gradient(ellipse 60% 45% at 100% 100%,rgba(8,150,95,.22),transparent 70%)}
+body::before{content:'';position:fixed;left:0;top:0;width:100%;height:100lvh;z-index:0;pointer-events:none;transform:translateZ(0);will-change:transform;
+  background:radial-gradient(ellipse 70% 50% at 15% 0%,rgba(25,230,140,.20),transparent 70%),radial-gradient(ellipse 60% 45% at 100% 100%,rgba(8,150,95,.22),transparent 70%)}
 
 /* liquid glass */
 .liquid-glass,.liquid-glass-strong{position:relative;overflow:hidden;background:rgba(255,255,255,.01);background-blend-mode:luminosity}
-.liquid-glass{-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);box-shadow:inset 0 1px 1px rgba(255,255,255,.1)}
-.liquid-glass-strong{-webkit-backdrop-filter:blur(50px);backdrop-filter:blur(50px);box-shadow:4px 4px 4px rgba(0,0,0,.05),inset 0 1px 1px rgba(255,255,255,.15)}
+.liquid-glass{-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:inset 0 1px 1px rgba(255,255,255,.1)}
+.liquid-glass-strong{-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:4px 4px 4px rgba(0,0,0,.05),inset 0 1px 1px rgba(255,255,255,.15)}
 .liquid-glass::before,.liquid-glass-strong::before{content:'';position:absolute;inset:0;border-radius:inherit;padding:1.4px;pointer-events:none;
   background:linear-gradient(180deg,rgba(255,255,255,.45) 0%,rgba(255,255,255,.15) 20%,transparent 40%,transparent 60%,rgba(255,255,255,.15) 80%,rgba(255,255,255,.45) 100%);
   -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
@@ -30,7 +30,7 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
 .hoverable:active{transform:scale(.95)}
 .icon-circle{width:2rem;height:2rem;border-radius:9999px;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 @keyframes fadeUp{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
-.reveal{opacity:0;animation:fadeUp .9s cubic-bezier(.22,1,.36,1) forwards;animation-delay:var(--d,0s)}
+.reveal{opacity:0;animation:fadeUp .3s ease-out forwards;animation-delay:calc(var(--d,0s) * .25)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1}}
 .brand{display:flex;align-items:center;gap:10px;font-size:1.5rem;font-weight:600;letter-spacing:-.05em}
 .brand .ic{width:30px;height:30px}

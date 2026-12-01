@@ -436,9 +436,10 @@ app.post('/api/pack/math/ask', auth, packOnly, limit('ask', 40, 60000), (req, re
     const kt = new Set(toks(e.k + ' ' + e.t));
     let sc = 0;
     for (const w of qt) { if (kt.has(w)) sc += 3; else for (const k of kt) if (w.length >= 4 && k.length >= 4 && (k.startsWith(w.slice(0, 4)) || w.startsWith(k.slice(0, 4)))) { sc += 1.5; break; } }
-    return { e, sc };
+    return { e, sc: sc > 0 ? sc - kt.size * 0.01 : 0 };
   }).sort((a, b) => b.sc - a.sc);
-  if (scored[0].sc < 3) return res.json({ answer: 'I am the AR Academy tutor and I only know the topics of Basic Mathematics (311302). Try asking about: ' + 'matrix inversion, partial fractions, trigonometry identities, straight line, differentiation, maxima minima, radius of curvature, or statistics (mean deviation, standard deviation, coefficient of variation).', topics: [] });
+  const need = Math.min(6, 3 * Math.min(qt.length, 2));
+  if (scored[0].sc < need) return res.json({ answer: 'Sorry, I do not have a ready answer for this one right now. Please ask it in Messages (the chat button) and the AR Academy team will reply. You can also try asking in other words, for example "mean deviation", "matrix inversion method" or "radius of curvature".', topics: scored.slice(0, 3).filter(x => x.sc >= 3).map(x => x.e.t) });
   res.json({ title: scored[0].e.t, answer: scored[0].e.a, topics: scored.slice(1, 4).filter(x => x.sc >= 3).map(x => x.e.t) });
 });
 
